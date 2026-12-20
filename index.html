@@ -126,7 +126,7 @@
     function showLastInfo() {
       const last = loadLastTeams();
       lastInfo.textContent = last
-        ? `저장된 지난 조: ${last.map((t, i) => `${i + 1}조(${t.join("·")})`).join(" / ")}`
+        ? `다음에 피할 조(방금 결과): ${last.map((t, i) => `${i + 1}조(${t.join("·")})`).join(" / ")}`
         : "저장된 지난 조 없음 (한 번 조를 짜면 저장돼요)";
     }
 
