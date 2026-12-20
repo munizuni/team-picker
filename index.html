@@ -36,10 +36,27 @@
     }
     button:hover { background: #f0553a; }
     button:disabled { background: #ccc; cursor: wait; }
+    .avoid-row {
+      margin-top: 16px; padding-top: 16px; border-top: 1px dashed #e5e5e5;
+      display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 15px;
+    }
+    .avoid-row label { display: inline-flex; gap: 6px; align-items: center; margin: 0; font-weight: 600; cursor: pointer; }
+    .avoid-row input { width: 18px; height: 18px; accent-color: #ff6b4a; }
+    .last-info { font-size: 13px; color: #888; }
+    .link-btn {
+      background: none; color: #888; padding: 0; font-size: 13px; font-weight: 400;
+      text-decoration: underline;
+    }
+    .link-btn:hover { background: none; color: #555; }
     #error { color: #d93025; margin-top: 16px; font-weight: 600; }
+    #result {
+      margin-top: 24px; padding: 12px 16px; border-radius: 12px; font-size: 15px; display: none;
+    }
+    #result.good { display: block; background: #e8f7ef; color: #11744a; }
+    #result.warn { display: block; background: #fff4e0; color: #9a5b00; }
     #teams {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-      gap: 14px; margin-top: 28px;
+      gap: 14px; margin-top: 16px;
     }
     .team {
       background: #fff; border-radius: 14px; padding: 16px 18px;
@@ -49,9 +66,9 @@
     }
     .team h2 { margin: 0 0 10px; font-size: 20px; color: var(--color); }
     .team ul { margin: 0; padding-left: 18px; line-height: 1.8; font-size: 16px; }
+    .team li.repeat::after { content: " 🔁"; }
     @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     .api-link { margin-top: 28px; font-size: 13px; color: #666; word-break: break-all; }
-    .api-link a { color: #ff6b4a; }
   </style>
 </head>
 <body>
@@ -69,9 +86,16 @@
         <input id="count" type="number" min="1" value="3" />
         <button id="btn">조 짜기!</button>
       </div>
+
+      <div class="avoid-row">
+        <label><input type="checkbox" id="avoid" checked /> 지난번과 같은 조 피하기</label>
+        <span class="last-info" id="lastInfo"></span>
+        <button class="link-btn" id="resetBtn" type="button">기록 지우기</button>
+      </div>
       <div id="error"></div>
     </div>
 
+    <div id="result"></div>
     <div id="teams"></div>
 
     <p class="api-link" id="apiLink"></p>
@@ -79,55 +103,60 @@
 
   <script>
     const COLORS = ["#ff6b4a", "#3b82f6", "#10b981", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6", "#6366f1"];
+    const STORAGE_KEY = "team-picker:lastTeams";
 
     const btn = document.getElementById("btn");
     const teamsBox = document.getElementById("teams");
     const errorBox = document.getElementById("error");
+    const resultBox = document.getElementById("result");
     const apiLink = document.getElementById("apiLink");
+    const lastInfo = document.getElementById("lastInfo");
+
+    // ── 지난번 조 기록: 이 브라우저에 저장 (localStorage) ──
+    function loadLastTeams() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; }
+      catch { return null; }
+    }
+    function saveLastTeams(teams) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(teams)); } catch {}
+    }
+    function clearLastTeams() {
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    }
+    function showLastInfo() {
+      const last = loadLastTeams();
+      lastInfo.textContent = last
+        ? `저장된 지난 조: ${last.map((t, i) => `${i + 1}조(${t.join("·")})`).join(" / ")}`
+        : "저장된 지난 조 없음 (한 번 조를 짜면 저장돼요)";
+    }
 
     async function makeTeams() {
       const members = document.getElementById("members").value
-        .split(",").map((s) => s.trim()).filter(Boolean).join(",");
-      const count = document.getElementById("count").value;
-
-      // 내 API 주소 만들기 (한글 이름은 encodeURIComponent로 변환)
-      const url = `/api/teams?count=${count}&members=${encodeURIComponent(members)}`;
+        .split(",").map((s) => s.trim()).filter(Boolean);
+      const count = Number(document.getElementById("count").value);
+      const useAvoid = document.getElementById("avoid").checked;
+      const lastTeams = useAvoid ? loadLastTeams() : null;
 
       btn.disabled = true;
       errorBox.textContent = "";
 
       try {
-        const res = await fetch(url);
+        // 지난번 조까지 보내야 해서 POST로 요청 (데이터를 본문에 담아 보냄)
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ count, members, avoid: lastTeams || [] }),
+        });
         const data = await res.json();
 
         if (!res.ok) {
-          // API가 400 에러로 보낸 메시지를 그대로 보여주기
           errorBox.textContent = "⚠️ " + data.error;
-          teamsBox.innerHTML = "";
           return;
         }
 
-        teamsBox.innerHTML = "";
-        data.teams.forEach((team, i) => {
-          const card = document.createElement("div");
-          card.className = "team";
-          card.style.setProperty("--color", COLORS[i % COLORS.length]);
-          card.style.animationDelay = `${i * 0.06}s`;
-
-          const title = document.createElement("h2");
-          title.textContent = `${team.team} (${team.members.length}명)`;
-          const list = document.createElement("ul");
-          team.members.forEach((name) => {
-            const li = document.createElement("li");
-            li.textContent = name;
-            list.appendChild(li);
-          });
-
-          card.append(title, list);
-          teamsBox.appendChild(card);
-        });
-
-        apiLink.innerHTML = `호출한 API 주소: <a href="${url}" target="_blank">${location.origin}${url}</a>`;
+        render(data);
+        saveLastTeams(data.teams.map((t) => t.members)); // 이번 결과를 "지난번 조"로 저장
+        showLastInfo();
       } catch (err) {
         errorBox.textContent = "⚠️ API를 불러오지 못했어요: " + err.message;
       } finally {
@@ -135,7 +164,54 @@
       }
     }
 
+    function render(data) {
+      // 결과 메시지
+      const repeatedNames = new Set(data.repeatedPairs.flat());
+      if (!data.avoidPrevious) {
+        resultBox.className = "";
+      } else if (data.repeatedPairs.length === 0) {
+        resultBox.className = "good";
+        resultBox.textContent = "✅ 지난번에 같은 조였던 사람끼리는 한 명도 겹치지 않아요!";
+      } else {
+        resultBox.className = "warn";
+        resultBox.textContent =
+          `🔁 인원상 완전히 피할 수 없어서 겹친 짝: ` +
+          data.repeatedPairs.map(([a, b]) => `${a}·${b}`).join(", ") +
+          ` (가장 적게 겹치는 조합으로 골랐어요)`;
+      }
+
+      // 조 카드
+      teamsBox.innerHTML = "";
+      data.teams.forEach((team, i) => {
+        const card = document.createElement("div");
+        card.className = "team";
+        card.style.setProperty("--color", COLORS[i % COLORS.length]);
+        card.style.animationDelay = `${i * 0.06}s`;
+
+        const title = document.createElement("h2");
+        title.textContent = `${team.team} (${team.members.length}명)`;
+        const list = document.createElement("ul");
+        team.members.forEach((name) => {
+          const li = document.createElement("li");
+          li.textContent = name;
+          if (repeatedNames.has(name)) li.className = "repeat";
+          list.appendChild(li);
+        });
+
+        card.append(title, list);
+        teamsBox.appendChild(card);
+      });
+
+      apiLink.textContent = `POST ${location.origin}/api/teams 로 호출했어요.`;
+    }
+
     btn.addEventListener("click", makeTeams);
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      clearLastTeams();
+      showLastInfo();
+      resultBox.className = "";
+    });
+    showLastInfo();
   </script>
 </body>
 </html>
