@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>랜덤 조 짜기</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+      background: #f5f3ef;
+      color: #222;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+    h1 { margin: 0 0 6px; font-size: 28px; }
+    .sub { margin: 0 0 28px; color: #666; }
+    .panel {
+      background: #fff; border-radius: 16px; padding: 20px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    }
+    label { display: block; font-weight: 600; margin-bottom: 8px; }
+    textarea {
+      width: 100%; min-height: 90px; padding: 12px; font-size: 15px;
+      border: 1px solid #ddd; border-radius: 10px; resize: vertical; font-family: inherit;
+    }
+    .hint { font-size: 13px; color: #888; margin: 6px 0 18px; }
+    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    input[type="number"] {
+      width: 80px; padding: 10px; font-size: 16px;
+      border: 1px solid #ddd; border-radius: 10px;
+    }
+    button {
+      padding: 12px 22px; font-size: 16px; font-weight: 700;
+      background: #ff6b4a; color: #fff; border: none; border-radius: 10px; cursor: pointer;
+    }
+    button:hover { background: #f0553a; }
+    button:disabled { background: #ccc; cursor: wait; }
+    #error { color: #d93025; margin-top: 16px; font-weight: 600; }
+    #teams {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+      gap: 14px; margin-top: 28px;
+    }
+    .team {
+      background: #fff; border-radius: 14px; padding: 16px 18px;
+      border-top: 6px solid var(--color);
+      box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+      animation: pop 0.35s ease both;
+    }
+    .team h2 { margin: 0 0 10px; font-size: 20px; color: var(--color); }
+    .team ul { margin: 0; padding-left: 18px; line-height: 1.8; font-size: 16px; }
+    @keyframes pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .api-link { margin-top: 28px; font-size: 13px; color: #666; word-break: break-all; }
+    .api-link a { color: #ff6b4a; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>🎲 랜덤 조 짜기</h1>
+    <p class="sub">멤버 이름과 조 개수를 넣고 버튼을 누르면 내가 만든 API가 조를 짜줘요.</p>
+
+    <div class="panel">
+      <label for="members">멤버</label>
+      <textarea id="members">민지, 준호, 서연, 도윤, 하은, 지호, 수아, 예준, 지우, 현우</textarea>
+      <p class="hint">쉼표(,)로 구분해서 입력하세요.</p>
+
+      <div class="row">
+        <label for="count" style="margin:0">조 개수</label>
+        <input id="count" type="number" min="1" value="3" />
+        <button id="btn">조 짜기!</button>
+      </div>
+      <div id="error"></div>
+    </div>
+
+    <div id="teams"></div>
+
+    <p class="api-link" id="apiLink"></p>
+  </main>
+
+  <script>
+    const COLORS = ["#ff6b4a", "#3b82f6", "#10b981", "#a855f7", "#f59e0b", "#ec4899", "#14b8a6", "#6366f1"];
+
+    const btn = document.getElementById("btn");
+    const teamsBox = document.getElementById("teams");
+    const errorBox = document.getElementById("error");
+    const apiLink = document.getElementById("apiLink");
+
+    async function makeTeams() {
+      const members = document.getElementById("members").value
+        .split(",").map((s) => s.trim()).filter(Boolean).join(",");
+      const count = document.getElementById("count").value;
+
+      // 내 API 주소 만들기 (한글 이름은 encodeURIComponent로 변환)
+      const url = `/api/teams?count=${count}&members=${encodeURIComponent(members)}`;
+
+      btn.disabled = true;
+      errorBox.textContent = "";
+
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+
+        if (!res.ok) {
+          // API가 400 에러로 보낸 메시지를 그대로 보여주기
+          errorBox.textContent = "⚠️ " + data.error;
+          teamsBox.innerHTML = "";
+          return;
+        }
+
+        teamsBox.innerHTML = "";
+        data.teams.forEach((team, i) => {
+          const card = document.createElement("div");
+          card.className = "team";
+          card.style.setProperty("--color", COLORS[i % COLORS.length]);
+          card.style.animationDelay = `${i * 0.06}s`;
+
+          const title = document.createElement("h2");
+          title.textContent = `${team.team} (${team.members.length}명)`;
+          const list = document.createElement("ul");
+          team.members.forEach((name) => {
+            const li = document.createElement("li");
+            li.textContent = name;
+            list.appendChild(li);
+          });
+
+          card.append(title, list);
+          teamsBox.appendChild(card);
+        });
+
+        apiLink.innerHTML = `호출한 API 주소: <a href="${url}" target="_blank">${location.origin}${url}</a>`;
+      } catch (err) {
+        errorBox.textContent = "⚠️ API를 불러오지 못했어요: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    btn.addEventListener("click", makeTeams);
+  </script>
+</body>
+</html>
